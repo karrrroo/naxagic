@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Rep Counter</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Loading overlay - shown while model loads -->
+  <div id="loading-overlay" class="overlay loading-overlay hidden">
+    <div class="loading-content">
+      <div class="spinner"></div>
+      <p id="loading-text" data-i18n="loadingModel">Loading pose model...</p>
+    </div>
+  </div>
+
+  <!-- Error overlay -->
+  <div id="error-overlay" class="overlay error-overlay hidden">
+    <div class="error-content">
+      <div class="error-icon">⚠️</div>
+      <p id="error-text"></p>
+      <button id="error-retry-btn" class="btn" data-i18n="retry">Retry</button>
+    </div>
+  </div>
+
+  <!-- Start screen -->
+  <div id="start-screen" class="start-screen">
+    <h1 id="app-title" class="start-screen__title" data-i18n="appTitle">Rep Counter</h1>
+    <p id="app-subtitle" class="subtitle start-screen__subtitle" data-i18n="appSubtitle">AI-powered exercise tracking — 100% in your browser</p>
+    <button id="start-btn" class="btn btn-start">▶ <span data-i18n="startCamera">Start Camera</span></button>
+    <p class="privacy-note" data-i18n="privacyNote">Your camera feed never leaves your device</p>
+  </div>
+
+  <!-- Main camera view (hidden until started) -->
+  <div id="camera-view" class="camera-view hidden">
+    
+    <!-- Video container with canvas overlay -->
+    <div id="video-container" class="video-container">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="overlay-canvas"></canvas>
+      
+      <!-- Info panel overlay -->
+      <div id="info-panel" class="info-panel">
+        <button id="panel-toggle" class="panel-toggle-btn" title="Toggle panel">×</button>
+        <div class="panel-row">
+          <span class="panel-label" data-i18n="exercise">Exercise</span>
+          <span id="panel-exercise" class="panel-value">Squat</span>
+        </div>
+        <div class="panel-row panel-reps-row">
+          <span class="panel-label" data-i18n="reps">REPS</span>
+          <span id="panel-reps" class="panel-value panel-reps-value">0</span>
+        </div>
+        <div class="panel-row">
+          <span class="panel-label" data-i18n="stage">STAGE</span>
+          <span id="panel-stage" class="panel-value">UP</span>
+        </div>
+        <div class="panel-row">
+          <span class="panel-label" data-i18n="angle">Angle</span>
+          <span id="panel-angle" class="panel-value">--</span>
+        </div>
+        <div class="panel-row">
+          <span class="panel-label" data-i18n="lastRepTime">Last Rep</span>
+          <span id="panel-last-rep" class="panel-value">--</span>
+        </div>
+        <div class="panel-row">
+          <span class="panel-label" data-i18n="quality">Quality</span>
+          <span id="panel-quality" class="panel-value">--</span>
+        </div>
+        <div class="panel-row">
+          <span class="panel-label" data-i18n="partial">Partial</span>
+          <span id="panel-partial" class="panel-value">0</span>
+        </div>
+        <div class="panel-row hidden" id="timer-row">
+          <span class="panel-label" data-i18n="timer">Timer</span>
+          <span id="panel-timer" class="panel-value">0.0s</span>
+        </div>
+        <div id="panel-feedback" class="panel-feedback"></div>
+        <div id="panel-move-hint" class="panel-move-hint"></div>
+      </div>
+
+      <!-- Fullscreen button -->
+      <button id="fullscreen-btn" class="btn btn-icon" title="Fullscreen">⛶</button>
+      
+      <!-- Show panel button (visible when panel is hidden) -->
+      <button id="show-panel-btn" class="btn btn-icon hidden" title="Show info">ℹ</button>
+    </div>
+
+    <!-- Controls bar -->
+    <div id="controls-bar" class="controls-bar">
+      <div class="controls-group">
+        <label for="exercise-select" data-i18n="exercise">Exercise</label>
+        <select id="exercise-select"></select>
+      </div>
+      
+      <div class="controls-group">
+        <button id="calibrate-btn" class="btn btn-secondary" data-i18n="calibrate">Calibrate</button>
+        <button id="reset-btn" class="btn btn-secondary" data-i18n="reset">Reset</button>
+      </div>
+      
+      <div class="controls-group">
+        <label for="sensitivity-slider" data-i18n="sensitivity">Sensitivity</label>
+        <input type="range" id="sensitivity-slider" min="0.5" max="2.0" step="0.05" value="1.0">
+        <span id="sensitivity-value">1.0</span>
+      </div>
+      
+      <div class="controls-group">
+        <button id="camera-switch-btn" class="btn btn-icon" title="Switch Camera">🔄</button>
+        <button id="beep-btn" class="btn btn-icon" title="Toggle beep">🔇</button>
+        <button id="lang-btn" class="btn btn-icon" title="Language">EN</button>
+        <button id="stop-btn" class="btn btn-danger" data-i18n="stopCamera">Stop</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Calibration overlay -->
+  <div id="calibration-overlay" class="overlay calibration-overlay hidden">
+    <div class="calibration-content">
+      <p id="calibration-text" class="calibration-countdown">3</p>
+      <p id="calibration-instruction" data-i18n="calibrationInstruction">Hold still, then perform one rep</p>
+    </div>
+  </div>
+
+  <!-- Scripts - order matters: exercises first, then counter, then app -->
+  <script src="exercises.js"></script>
+  <script src="counter.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

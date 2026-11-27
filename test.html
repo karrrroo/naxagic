@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rep Counter — Synthetic Tests</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #121212;
+      color: #e8e8e8;
+      margin: 0;
+      padding: 24px;
+      line-height: 1.5;
+    }
+    h1 { margin-top: 0; }
+    #summary {
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+    .summary-pass { background: rgba(76, 175, 80, 0.2); border: 1px solid #4CAF50; color: #81C784; }
+    .summary-fail { background: rgba(239, 83, 80, 0.2); border: 1px solid #EF5350; color: #E57373; }
+    .test-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      margin-bottom: 8px;
+      background: #1e1e1e;
+      border-radius: 6px;
+      border-left: 4px solid #555;
+    }
+    .test-row.pass { border-left-color: #4CAF50; }
+    .test-row.fail { border-left-color: #EF5350; }
+    .badge {
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 4px;
+      font-size: 0.85rem;
+    }
+    .badge.pass { background: #2e7d32; color: #fff; }
+    .badge.fail { background: #c62828; color: #fff; }
+    .detail { color: #9e9e9e; font-size: 0.85rem; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <h1>Rep Counter Synthetic Test Suite</h1>
+  <div id="summary">Running tests...</div>
+  <div id="results"></div>
+
+  <script src="exercises.js"></script>
+  <script src="counter.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      var resultsEl = document.getElementById('results');
+      var summaryEl = document.getElementById('summary');
+      var passed = 0;
+      var failed = 0;
+
+      function runTest(name, fn) {
+        var ok = false;
+        var detail = '';
+        try {
+          detail = fn() || '';
+          ok = true;
+        } catch (err) {
+          ok = false;
+          detail = err && err.message ? err.message : String(err);
+        }
+        if (ok) passed++; else failed++;
+
+        var row = document.createElement('div');
+        row.className = 'test-row ' + (ok ? 'pass' : 'fail');
+        row.innerHTML =
+          '<div><strong>' + name + '</strong>' +
+          (detail ? '<div class="detail">' + detail + '</div>' : '') +
+          '</div>' +
+          '<span class="badge ' + (ok ? 'pass' : 'fail') + '">' + (ok ? 'PASS' : 'FAIL') + '</span>';
+        resultsEl.appendChild(row);
+      }
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || 'Assertion failed');
+      }
+
+      // Deterministic PRNG for reproducible noise/fuzz tests
+      function makeRng(seed) {
+        var s = seed >>> 0;
+        return function () {
+          s = (1664525 * s + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      }
+
+      function feedFrames(counter, angles, dt, startTime) {
+        var t = startTime || 0;
+        for (var i = 0; i < angles.length; i++) {
+          counter.update(angles[i], t, true);
+          t += dt;
+        }
+        return t;
+      }
+
+      function buildSquatCycle(noiseFn) {
+        var seq = [];
+        var n = noiseFn || function () { return 0; };
+        var i;
+        // Start zone (165 deg) for 6 frames
+        for (i = 0; i < 6; i++) seq.push(165 + n());
+        // Descend 165 -> 95 over 15 frames
+        for (i = 1; i <= 15; i++) seq.push(165 - (70 * i) / 15 + n());
+        // Hold bottom (95 deg) for 6 frames
+        for (i = 0; i < 6; i++) seq.push(95 + n());
+        // Ascend 95 -> 165 over 15 frames
+        for (i = 1; i <= 15; i++) seq.push(95 + (70 * i) / 15 + n());
+        // Hold top (165 deg) for 6 frames
+        for (i = 0; i < 6; i++) seq.push(165 + n());
+        return seq;
+      }
+
+      // 1. 5 clean cycles = 5 reps
+      runTest('1. 5 clean cycles = 5 reps', function () {
+        var c = new window.RepCounter('squat', 1.0);
+        var t = 0;
+        for (var r = 0; r < 5; r++) {
+          t = feedFrames(c, buildSquatCycle(), 0.033, t);
+        }
+        assert(c.count === 5, 'Expected 5 reps, got ' + c.count);
+        assert(c.partial_count === 0, 'Expected 0 partial, got ' + c.partial_count);
+        return 'count=' + c.count + ', partial=' + c.partial_count;
+      });
+
+      // 2. +/-8 degree noise = no extra reps
+      runTest('2. +/-8 degree noise = no extra reps', function () {
+        var rng = makeRng(42);
+        var c = new window.RepCounter('squat', 1.0);
+        var t = 0;
+        for (var r = 0; r < 5; r++) {
+          t = feedFrames(c, buildSquatCycle(function () { return (rng() * 2 - 1) * 8; }), 0.033, t);
+        }
+        assert(c.count === 5, 'Expected 5 reps with +/-8 deg noise, got ' + c.count);
+        return 'count=' + c.count + ', partial=' + c.partial_count;
+      });
+
+      // 3. 40% range = 0 reps and 1 partial
+      runTest('3. 40% range = 0 reps and 1 partial', function () {
+        var c = new window.RepCounter('squat', 1.0);
+        var seq = [];
+        var i;
+        // Arm in start zone (160)
+        for (i = 0; i < 8; i++) seq.push(160);
+        // Move 40% of 60 deg = 24 deg down to 136 (below 160-12=148 so movement_started triggers)
+        for (i = 1; i <= 15; i++) seq.push(160 - (24 * i) / 15);
+        for (i = 0; i < 6; i++) seq.push(136);
+        // Return to 160
+        for (i = 1; i <= 15; i++) seq.push(136 + (24 * i) / 15);
+        for (i = 0; i < 8; i++) seq.push(160);
+        feedFrames(c, seq, 0.033, 0);
+        assert(c.count === 0, 'Expected 0 reps, got ' + c.count);
+        assert(c.partial_count === 1, 'Expected 1 partial rep, got ' + c.partial_count);
+        return 'count=' + c.count + ', partial=' + c.partial_count;
+      });
+
+      // 4. Very fast shake not counted
+      runTest('4. Very fast shake not counted', function () {
+        var c = new window.RepCounter('squat', 1.0);
+        var t = 0;
+        // Arm first
+        t = feedFrames(c, [160, 160, 160, 160, 160], 0.033, t);
+        // Rapid 0.1s shake (< 0.5s min duration and > 40 deg/frame jumps)
+        var shake = [160, 100, 160, 100, 160, 100, 160, 100, 160];
+        feedFrames(c, shake, 0.01, t);
+        assert(c.count === 0, 'Expected 0 reps on fast shake, got ' + c.count);
+        return 'count=' + c.count;
+      });
+
+      // 5. Standing still 60 s = 0
+      runTest('5. Standing still 60 s = 0', function () {
+        var rng = makeRng(123);
+        var c = new window.RepCounter('squat', 1.0);
+        var t = 0;
+        for (var i = 0; i < 1800; i++) {
+          c.update(165 + (rng() * 2 - 1) * 2, t, true);
+          t += 1 / 30;
+        }
+        assert(c.count === 0 && c.partial_count === 0, 'Expected 0/0, got ' + c.count + '/' + c.partial_count);
+        return '60s @ 30fps: count=' + c.count + ', partial=' + c.partial_count;
+      });
+
+      // 6. Dropout mid-rep = no false count
+      runTest('6. Dropout mid-rep = no false count', function () {
+        var c = new window.RepCounter('squat', 1.0);
+        var t = 0;
+        t = feedFrames(c, [165, 165, 165, 165, 165, 145, 125, 100, 95, 95, 95], 0.033, t);
+        // 15 frames of dropout (>10 misses)
+        for (var i = 0; i < 15; i++) {
+          c.update(null, t, false);
+          t += 0.033;
+        }
+        assert(c.move_hint === 'Move into view', 'Expected Move into view hint');
+        // Return to standing
+        t = feedFrames(c, [165, 165, 165, 165, 165], 0.033, t);
+        assert(c.count === 0, 'Expected 0 reps after mid-rep dropout, got ' + c.count);
+        return 'count=' + c.count + ', move_hint="' + c.move_hint + '"';
+      });
+
+      // 7. Every exercise entry has all required fields
+      runTest('7. Every exercise entry has all required fields', function () {
+        var keys = Object.keys(window.EXERCISES);
+        assert(keys.length >= 14, 'Expected at least 14 exercises, got ' + keys.length);
+        var required = ['name', 'nameHy', 'landmarks', 'landmarkIndices', 'up', 'down', 'direction', 'expectedRange', 'feedback', 'feedbackHy', 'view', 'formChecks'];
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          var ex = window.EXERCISES[k];
+          for (var j = 0; j < required.length; j++) {
+            var field = required[j];
+            assert(ex[field] !== undefined && ex[field] !== null, k + ' missing ' + field);
+          }
+          assert(Array.isArray(ex.landmarks) && ex.landmarks.length === 3, k + ' landmarks must have length 3');
+          assert(ex.landmarkIndices.left && ex.landmarkIndices.right, k + ' missing left/right landmarkIndices');
+        }
+        return 'Validated ' + keys.length + ' exercises';
+      });
+
+      // 8. calcAngle never returns NaN & fuzz 10,000 sequences never crashes
+      runTest('8. calcAngle safety + 10,000-sequence random fuzz', function () {
+        var badInputs = [
+          [null, [0, 0], [1, 1]],
+          [[0, 0], [0, 0], [0, 0]],
+          [[NaN, 0], [0, 0], [1, 1]],
+          [[Infinity, 0], [0, 0], [1, 1]],
+          [[1e308, 1e308], [0, 0], [1e308, -1e308]],
+          [[1], [2, 3], [4, 5]]
+        ];
+        for (var b = 0; b < badInputs.length; b++) {
+          var ang = window.calcAngle(badInputs[b][0], badInputs[b][1], badInputs[b][2]);
+          assert(ang === null || (typeof ang === 'number' && !isNaN(ang)), 'calcAngle returned NaN');
+        }
+
+        var rng = makeRng(9999);
+        var keys = Object.keys(window.EXERCISES);
+        for (var s = 0; s < 10000; s++) {
+          var ex = keys[s % keys.length];
+          var c = new window.RepCounter(ex, 0.5 + rng() * 1.5);
+          var t = 0;
+          var len = 5 + Math.floor(rng() * 15);
+          for (var f = 0; f < len; f++) {
+            var reliable = rng() > 0.1;
+            var val = reliable ? rng() * 200 : null;
+            c.update(val, t, reliable);
+            assert(!isNaN(c.count) && !isNaN(c.partial_count), 'NaN count in fuzz');
+            t += 0.02 + rng() * 0.1;
+          }
+        }
+        return '10,000 fuzz sequences completed without crash or NaN';
+      });
+
+      summaryEl.textContent = passed + ' passed, ' + failed + ' failed';
+      summaryEl.className = failed === 0 ? 'summary-pass' : 'summary-fail';
+    })();
+  </script>
+</body>
+</html>
