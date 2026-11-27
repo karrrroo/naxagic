@@ -49,11 +49,11 @@
       noPerson: 'No person detected',
       partialRep: 'Partial rep',
       errUnsupported: 'Your browser does not support camera access (getUserMedia). Try Chrome, Edge, Safari, or Firefox.',
-      errHttps: 'Camera access requires HTTPS (or localhost). Please open this site over HTTPS.',
-      errPermission: 'Camera permission was denied. Please allow camera access in your browser settings and retry.',
-      errNoCamera: 'No camera was found on this device. Please connect a camera and retry.',
-      errModelLoad: 'Failed to load the pose detection model. Please check your internet connection and retry.',
-      errCameraGeneric: 'Could not start the camera. Make sure no other app is using it.'
+      errHttps: 'The camera needs https.',
+      errPermission: 'Camera permission was denied. Click the camera icon in the address bar, choose Allow, then press Retry.',
+      errNoCamera: 'No camera was found on this device.',
+      errInUse: 'The camera is being used by another app or tab. Close it (Zoom, Teams, Camera app, other tabs) and press Retry.',
+      errModelLoad: 'Failed to load the pose detection model (WASM/model). Please check your internet connection and retry.'
     },
     hy: {
       appTitle: 'Կրկնությունների հաշվիչ',
@@ -85,11 +85,11 @@
       noPerson: 'Մարդ չի հայտնաբերվել',
       partialRep: 'Թերի կրկնություն',
       errUnsupported: 'Ձեր բրաուզերը չի աջակցում տեսախցիկի մուտքին (getUserMedia): Օգտագործեք Chrome, Edge, Safari կամ Firefox:',
-      errHttps: 'Տեսախցիկի համար անհրաժեշտ է HTTPS (կամ localhost): Բացեք կայքը HTTPS-ով:',
-      errPermission: 'Տեսախցիկի թույլտվությունը մերժված է: Թույլատրեք տեսախցիկը բրաուզերի կարգավորումներում և փորձեք կրկին:',
-      errNoCamera: 'Սարքում տեսախցիկ չի գտնվել: Միացրեք տեսախցիկը և փորձեք կրկին:',
-      errModelLoad: 'Չհաջողվեց բեռնել մոդելը: Ստուգեք ինտերնետ կապը և փորձեք կրկին:',
-      errCameraGeneric: 'Չհաջողվեց միացնել տեսախցիկը: Համոզվեք, որ այն չի օգտագործվում այլ ծրագրի կողմից:'
+      errHttps: 'Տեսախցիկի համար անհրաժեշտ է https:',
+      errPermission: 'Տեսախցիկի թույլտվությունը մերժված է: Սեղմեք հասցեագոտու տեսախցիկի նշանին, ընտրեք Թույլատրել (Allow) և սեղմեք Կրկնել:',
+      errNoCamera: 'Սարքում տեսախցիկ չի գտնվել:',
+      errInUse: 'Տեսախցիկը զբաղված է այլ ծրագրով կամ ներդիրով: Փակեք այն (Zoom, Teams, Camera հավելված, այլ ներդիրներ) և սեղմեք Կրկնել:',
+      errModelLoad: 'Չհաջողվեց բեռնել դիրքի ճանաչման մոդելը (WASM/model): Ստուգեք ինտերնետ կապը և փորձեք կրկին:'
     }
   };
 
@@ -192,9 +192,9 @@
     }
   }
 
-  function showError(messageKey) {
+  function showError(messageKeyOrText, isRawText) {
     loadingOverlay.classList.add('hidden');
-    errorText.textContent = t(messageKey);
+    errorText.textContent = isRawText ? messageKeyOrText : t(messageKeyOrText);
     errorOverlay.classList.remove('hidden');
   }
 
@@ -272,8 +272,31 @@
     lastVideoTime = -1;
   }
 
+  async function acquireCameraStream() {
+    var primaryConstraints = {
+      video: {
+        facingMode: facingMode,
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      },
+      audio: false
+    };
+    try {
+      return await navigator.mediaDevices.getUserMedia(primaryConstraints);
+    } catch (err) {
+      var errName = err && err.name ? err.name : '';
+      if (errName === 'OverconstrainedError' || errName === 'NotReadableError') {
+        console.error('Primary camera constraints failed (' + errName + '), retrying with { video: true, audio: false }:', err);
+        stopCamera();
+        return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      throw err;
+    }
+  }
+
   async function startCamera() {
     hideError();
+    stopCamera();
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showError('errUnsupported');
@@ -285,42 +308,44 @@
     }
 
     try {
-      await loadPoseLandmarker();
-    } catch (_modelErr) {
-      showError('errModelLoad');
+      stream = await acquireCameraStream();
+      video.srcObject = stream;
+      await video.play();
+    } catch (err) {
+      console.error('Camera startup failed:', err);
+      stopCamera();
+      var name = err && err.name ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        showError('errPermission');
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        showError('errNoCamera');
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        showError('errInUse');
+      } else if (name === 'SecurityError') {
+        showError('errHttps');
+      } else {
+        var msg = err && err.message ? err.message : String(err);
+        showError((name || 'Error') + ': ' + msg, true);
+      }
       return;
     }
 
     try {
+      await loadPoseLandmarker();
+    } catch (modelErr) {
+      console.error('MediaPipe PoseLandmarker failed to load:', modelErr);
       stopCamera();
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: facingMode,
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        },
-        audio: false
-      });
-      video.srcObject = stream;
-      await video.play();
-
-      startScreen.classList.add('hidden');
-      cameraView.classList.remove('hidden');
-      document.body.classList.remove('no-camera');
-
-      syncCanvasSize();
-      lastVideoTime = -1;
-      rafId = requestAnimationFrame(loop);
-    } catch (err) {
-      var name = err && err.name ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        showError('errPermission');
-      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
-        showError('errNoCamera');
-      } else {
-        showError('errCameraGeneric');
-      }
+      showError('errModelLoad');
+      return;
     }
+
+    startScreen.classList.add('hidden');
+    cameraView.classList.remove('hidden');
+    document.body.classList.remove('no-camera');
+
+    syncCanvasSize();
+    lastVideoTime = -1;
+    rafId = requestAnimationFrame(loop);
   }
 
   function syncCanvasSize() {
